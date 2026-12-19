@@ -1,0 +1,89 @@
+name: Build iPhone app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Python for iOS, from BeeWare's Python-Apple-support (the official CPython iOS build).
+  PYTHON_TAG: "3.14-b15"
+  PYTHON_SERIES: "3.14"
+
+jobs:
+  ipa:
+    name: Build Nazzel.ipa
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare (Python for iOS, yt-dlp, icon, project)
+        run: ./scripts/prepare.sh
+
+      - name: Build for iPhone
+        run: |
+          xcodebuild -project Nazzel.xcodeproj -scheme Nazzel -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -quiet build
+
+      - name: Package the .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Nazzel.app Payload/
+          zip -qry Nazzel.ipa Payload
+          ls -lh Nazzel.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nazzel-ipa
+          path: Nazzel.ipa
+
+      - name: Publish as the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Nazzel.ipa --title "Nazzel for iPhone (latest build)" \
+            --notes "Built from ${GITHUB_SHA::7}. Install with Sideloadly: see README." --target "$GITHUB_SHA"
+
+  selftest:
+    name: Self-test in the iPhone simulator
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare (Python for iOS, yt-dlp, icon, project)
+        run: ./scripts/prepare.sh
+
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project Nazzel.xcodeproj -scheme Nazzel -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
+            -quiet build
+
+      - name: Run the self-test
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          devices = json.load(sys.stdin)['devices']
+          print(next(d['udid'] for runtime, ds in sorted(devices.items(), reverse=True) if 'iOS' in runtime for d in ds if d['name'].startswith('iPhone')))")
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Nazzel.app
+          xcrun simctl launch --console-pty "$UDID" app.nazzel.ios --selftest > selftest.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 900); do
+            grep -q "NZTEST RESULT" selftest.log && break
+            kill -0 $PID 2>/dev/null || break
+            sleep 1
+          done
+          kill $PID 2>/dev/null || true
+          echo "---- self-test ----"
+          grep NZTEST selftest.log || tail -80 selftest.log
+          grep -q "NZTEST RESULT PASS" selftest.log
