@@ -35,7 +35,7 @@ with **Sideloadly** and your Apple ID.
 1. On the PC, install **iTunes** and **iCloud** from Apple's website (the versions from
    apple.com, *not* the Microsoft Store ones). Sideloadly needs them to talk to the iPhone.
 2. Install **Sideloadly** from https://sideloadly.io.
-3. Download **Nazzel.ipa** from this repository's **Releases › latest**.
+3. Download **Nazzel.ipa** from this repository's **Releases** (the "Nazzel for iPhone" release).
 4. Connect the iPhone with a cable and tap **Trust** on the phone.
 5. Open Sideloadly, drag **Nazzel.ipa** into it, type your Apple ID, press **Start** and sign in
    when asked.

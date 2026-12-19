@@ -52,6 +52,9 @@ enum SelfTest {
             let started = Date()
             func elapsed() -> String { String(format: "%.1fs", Date().timeIntervalSince(started)) }
 
+            let resources = Bundle.main.resourcePath ?? ""
+            let fm = FileManager.default
+            say("bundle: app/nazzel_engine.py=\(fm.fileExists(atPath: resources + "/app/nazzel_engine.py")) python/lib=\((try? fm.contentsOfDirectory(atPath: resources + "/python/lib")) ?? [])")
             let version = await PythonEngine.shared.call("version")
             say("python+yt-dlp: \(version.ok ? "OK " + (version.string("yt_dlp") ?? "") : "FAIL " + (version.string("error") ?? "")) [\(elapsed())]")
             if !version.ok { failures += 1 }

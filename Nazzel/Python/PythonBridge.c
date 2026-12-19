@@ -105,6 +105,16 @@ char *nz_python_start(const char *resource_path) {
         return nz_status_error("Python initialization failed", status);
     }
 
+    // The path list above is recomputed during start-up on current Pythons,
+    // so put the app folder on sys.path now that the interpreter is running.
+    snprintf(path, sizeof path, "%s/app", resource_path);
+    PyObject *sys_path = PySys_GetObject("path");
+    PyObject *app_dir = PyUnicode_FromString(path);
+    if (sys_path && app_dir && PySequence_Contains(sys_path, app_dir) == 0) {
+        PyList_Insert(sys_path, 0, app_dir);
+    }
+    Py_XDECREF(app_dir);
+
     PyObject *module = PyImport_ImportModule("nazzel_engine");
     if (!module) {
         char *text = nz_exception_text();
