@@ -21,14 +21,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Prepare (Python for iOS, yt-dlp, icon, project)
-        run: ./scripts/prepare.sh
+        run: ./scripts/prepare.sh 2>&1 | tee prepare.log || { tail -20 prepare.log | while IFS= read -r l; do echo "::error title=prepare::$l"; done; exit 1; }
 
       - name: Build for iPhone
         run: |
-          xcodebuild -project Nazzel.xcodeproj -scheme Nazzel -configuration Release \
+          ./scripts/xcbuild.sh -project Nazzel.xcodeproj -scheme Nazzel -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            -quiet build
+            build
 
       - name: Package the .ipa
         run: |
@@ -57,14 +57,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Prepare (Python for iOS, yt-dlp, icon, project)
-        run: ./scripts/prepare.sh
+        run: ./scripts/prepare.sh 2>&1 | tee prepare.log || { tail -20 prepare.log | while IFS= read -r l; do echo "::error title=prepare::$l"; done; exit 1; }
 
       - name: Build for the simulator
         run: |
-          xcodebuild -project Nazzel.xcodeproj -scheme Nazzel -configuration Debug \
+          ./scripts/xcbuild.sh -project Nazzel.xcodeproj -scheme Nazzel -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
-            -quiet build
+            build
 
       - name: Run the self-test
         run: |
@@ -86,4 +86,11 @@ jobs:
           kill $PID 2>/dev/null || true
           echo "---- self-test ----"
           grep NZTEST selftest.log || tail -80 selftest.log
+          {
+            echo "### Self-test in the iPhone simulator"
+            echo '```'
+            grep NZTEST selftest.log || tail -40 selftest.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          (grep NZTEST selftest.log || tail -20 selftest.log) | while IFS= read -r line; do echo "::notice title=selftest::${line//'%'/'%25'}"; done
           grep -q "NZTEST RESULT PASS" selftest.log
