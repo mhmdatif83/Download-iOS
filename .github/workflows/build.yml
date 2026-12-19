@@ -80,6 +80,13 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Nazzel.app
+          # A synthetic 3-second picture-only MP4 and a tone, to test joining.
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          ffmpeg -loglevel error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 -c:v libx264 -pix_fmt yuv420p -an selftest-video.mp4
+          ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=3 -c:a aac selftest-audio.m4a
+          DATA=$(xcrun simctl get_app_container "$UDID" app.nazzel.ios data)
+          mkdir -p "$DATA/Documents"
+          cp selftest-video.mp4 selftest-audio.m4a "$DATA/Documents/"
           xcrun simctl launch --console-pty "$UDID" app.nazzel.ios --selftest > selftest.log 2>&1 &
           PID=$!
           for i in $(seq 1 900); do

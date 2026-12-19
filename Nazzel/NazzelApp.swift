@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 @main
@@ -62,6 +63,38 @@ enum SelfTest {
             let js = await PythonEngine.shared.call("selftest_js")
             say("javascriptcore: \(js.ok ? "OK " + (js.string("out") ?? "") : "FAIL " + (js.string("error") ?? ""))")
             if !js.ok { failures += 1 }
+
+            let solver = await PythonEngine.shared.call("selftest_solver")
+            say("youtube challenge solved in javascriptcore: \(solver.ok ? "OK" : "FAIL " + (solver.string("error") ?? "")) [\(solver.double("seconds") ?? 0)s]")
+            if !solver.ok { failures += 1 }
+
+            // Picture-only MP4 + sound-only M4A, made by the cloud build with ffmpeg.
+            let docs = AppPaths.shared.documents
+            let video = docs.appendingPathComponent("selftest-video.mp4")
+            let audio = docs.appendingPathComponent("selftest-audio.m4a")
+            if fm.fileExists(atPath: video.path), fm.fileExists(atPath: audio.path) {
+                do {
+                    let joined = docs.appendingPathComponent("selftest-joined.mp4")
+                    try await MediaJoiner.merge(video: video, audio: audio, to: joined)
+                    let asset = AVURLAsset(url: joined)
+                    let pictures = try await asset.loadTracks(withMediaType: .video).count
+                    let sounds = try await asset.loadTracks(withMediaType: .audio).count
+                    let seconds = try await asset.load(.duration).seconds
+                    say("join picture+sound: \(pictures == 1 && sounds == 1 ? "OK" : "FAIL") video=\(pictures) audio=\(sounds) \(String(format: "%.1f", seconds))s")
+                    if pictures != 1 || sounds != 1 { failures += 1 }
+                    let sound = docs.appendingPathComponent("selftest-sound.m4a")
+                    try await MediaJoiner.extractAudio(from: joined, to: sound)
+                    let soundTracks = try await AVURLAsset(url: sound).loadTracks(withMediaType: .audio).count
+                    say("take sound out of video: \(soundTracks == 1 ? "OK" : "FAIL")")
+                    if soundTracks != 1 { failures += 1 }
+                } catch {
+                    say("join picture+sound: FAIL \(error.localizedDescription)")
+                    failures += 1
+                }
+            } else {
+                say("join picture+sound: FAIL test media missing")
+                failures += 1
+            }
 
             let probe = await PythonEngine.shared.call("probe", ["url": "https://www.youtube.com/watch?v=jNQXAC9IVRw"])
             if probe.ok {

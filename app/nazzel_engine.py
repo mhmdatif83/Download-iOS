@@ -463,11 +463,58 @@ def selftest_js(arg):
     return {'ok': True, 'out': nazzel_jsc.evaluate(arg.get('code') or 'console.log(JSON.stringify({sum: 1 + 2}))')}
 
 
+def selftest_solver(arg):
+    """Solves one of yt-dlp's recorded YouTube challenges with the in-app engine.
+
+    The player file is fetched from YouTube's static server, which answers
+    anyone; the expected answers come from yt-dlp's own tests.
+    """
+    import time
+    from yt_dlp.extractor.youtube.jsc.provider import (
+        JsChallengeProviderResponse, JsChallengeRequest, JsChallengeResponse, JsChallengeType,
+        NChallengeInput, NChallengeOutput, SigChallengeInput, SigChallengeOutput)
+
+    class Quiet:
+        def trace(self, m): pass
+        def debug(self, m, *, once=False): pass
+        def info(self, m, *, once=False): pass
+        def warning(self, m, *, once=False): log.warning(m)
+        def error(self, m, cause=None): log.error(m)
+
+    log = _Log()
+    url = 'https://www.youtube.com/s/player/3661b2b3/tv-player-ias.vflset/tv-player-ias.js'
+    sig = lambda h: bytes.fromhex(h).decode()
+    sig_in = sig('000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F'
+                 '303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F'
+                 '606162636465666768696A')
+    sig_out = sig('696867666564636261605F5E5D5C5B5A595857565554535251504F4E4D4C4B4A494847464544434241403F3E3D023B'
+                  '3A393837363534333231302F2E2D2C2B2A292827262524232221201F1E1D1C1B1A191817161514131211100F0E0D0C0B'
+                  '0A0908070605')
+    cases = [
+        (JsChallengeType.N, NChallengeInput, NChallengeOutput, {'rYKKd90cGmViBQaX': 'tgcTVQWa8TJ'}),
+        (JsChallengeType.SIG, SigChallengeInput, SigChallengeOutput, {sig_in: sig_out}),
+    ]
+    try:
+        with yt_dlp.YoutubeDL(_base_opts(log)) as ydl:
+            ie = ydl.get_info_extractor('Youtube')
+            jcp = nazzel_jsc.NazzelJavaScriptCoreJCP(ie, Quiet(), None)
+            requests = [JsChallengeRequest(kind, inp(url, list(values)), '3661b2b3') for kind, inp, _, values in cases]
+            expected = [JsChallengeProviderResponse(r, JsChallengeResponse(kind, out(values)))
+                        for r, (kind, _, out, values) in zip(requests, cases)]
+            started = time.time()
+            got = list(jcp.bulk_solve(requests))
+            seconds = round(time.time() - started, 1)
+        return {'ok': got == expected, 'seconds': seconds,
+                'error': None if got == expected else f'unexpected answers: {got!r}'[:500], 'log': log.lines[-8:]}
+    except Exception as exc:  # noqa: BLE001
+        return _error(exc, log)
+
+
 def version(arg=None):
     return {'ok': True, 'yt_dlp': yt_dlp.version.__version__}
 
 
-_API = {f.__name__: f for f in (init, probe, download, progress, cancel, forget, version, selftest_js)}
+_API = {f.__name__: f for f in (init, probe, download, progress, cancel, forget, version, selftest_js, selftest_solver)}
 
 
 def call(name, arg_json):
